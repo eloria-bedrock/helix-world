@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -192,6 +193,21 @@ func DecodeStructureTemplate(raw []byte) (*StructureTemplate, error) {
 	return StructureFromCompound(root)
 }
 
+// byteArray returns the bytes of an NBT byte array: the nbt package decodes one into
+// a fixed-size [N]uint8 array when the target is an any, and into []byte otherwise.
+func byteArray(v any) ([]byte, bool) {
+	if b, ok := v.([]byte); ok {
+		return b, true
+	}
+	rv := reflect.ValueOf(v)
+	if rv.Kind() != reflect.Array || rv.Type().Elem().Kind() != reflect.Uint8 {
+		return nil, false
+	}
+	b := make([]byte, rv.Len())
+	reflect.Copy(reflect.ValueOf(b), rv)
+	return b, true
+}
+
 // StructureFromCompound reads a structure from its decoded compound.
 func StructureFromCompound(root map[string]any) (*StructureTemplate, error) {
 	size, ok := int3(root[nbtkey.Size])
@@ -266,7 +282,7 @@ func structureBodyOf(root map[string]any) (map[string]any, error) {
 		}
 		return st, nil
 	}
-	b, ok := root[nbtkey.Structure].([]byte)
+	b, ok := byteArray(root[nbtkey.Structure])
 	if comp != 1 || !ok {
 		return nil, fmt.Errorf("%w: compression %d", ErrBadStructure, comp)
 	}
@@ -313,7 +329,14 @@ func int32s(v any) []int32 {
 		}
 		return out
 	}
-	return nil
+	// The nbt package decodes an int array inside an any as a fixed-size [N]int32.
+	rv := reflect.ValueOf(v)
+	if rv.Kind() != reflect.Array || rv.Type().Elem().Kind() != reflect.Int32 {
+		return nil
+	}
+	out := make([]int32, rv.Len())
+	reflect.Copy(reflect.ValueOf(out), rv)
+	return out
 }
 
 // LoadStructure reads the structure stored under a full name; ErrNotFound if there is none.

@@ -1,7 +1,11 @@
 package mcdb
 
 import (
+	"bytes"
+	"compress/zlib"
 	"testing"
+
+	"github.com/helix-bedrock/protocol/nbt"
 )
 
 // TestStructureRoundTrip checks a structure comes back as it was stored.
@@ -73,5 +77,50 @@ func TestStructureBlockless(t *testing.T) {
 	}
 	if !out.Blockless() || out.Size != in.Size || len(out.Entities) != 1 {
 		t.Errorf("got %+v", out)
+	}
+}
+
+// TestStructureCompressed checks an .mcstructure saved with compression 1, as BDS
+// 1.26.70 exports them: the structure compound zlib-compressed in a byte array, its
+// block indices one int array. The nbt package decodes both arrays inside an any as
+// fixed-size Go arrays, which the decoder once rejected.
+func TestStructureCompressed(t *testing.T) {
+	body := map[string]any{
+		"block_indices": []any{[8]int32{0, -1, -1, -1, -1, -1, -1, 0}},
+		"entities":      []any{},
+		"palette": map[string]any{"default": map[string]any{
+			"block_palette":       []any{map[string]any{"name": "minecraft:stone", "states": map[string]any{}, "version": int32(1)}},
+			"block_position_data": map[string]any{},
+		}},
+	}
+	plain, err := nbt.MarshalEncoding(body, nbt.LittleEndian)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var z bytes.Buffer
+	zw := zlib.NewWriter(&z)
+	if _, err := zw.Write(plain); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	root := map[string]any{
+		"compression":            int32(1),
+		"format_version":         int32(2),
+		"size":                   []int32{2, 2, 2},
+		"structure":              z.Bytes(),
+		"structure_world_origin": []int32{1, 2, 3},
+	}
+	raw, err := nbt.MarshalEncoding(root, nbt.LittleEndian)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := DecodeStructureTemplate(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Origin != [3]int32{1, 2, 3} || len(got.Palette) != 1 || got.Layers[0][7] != 0 || got.Layers[0][1] != -1 {
+		t.Fatalf("got %+v", got)
 	}
 }
