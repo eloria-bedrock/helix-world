@@ -84,7 +84,9 @@ Package-by-package map of the library. Not loaded into agent context; search it 
   (`HX_BDS_WORLD` = a BDS world folder) round-trips a real world and
   compares every key.
 - `chunk`: chunks, sub chunks, palettes and paletted storage; disk and network
-  encoding; `Upgrader` for legacy (pre-1.13) IDs and old block states.
+  encoding; `Upgrader` for legacy (pre-1.13) IDs and old block states;
+  `spawnarea.go` decodes and encodes the structure spawn area key
+  (`dbkey.TagHardcodedSpawners`), which the stores keep raw in `Column.Extra`.
 - `blockupgrader`: applies pmmp's block upgrade schemas in `schemas/`.
 - `mcdb`: the world provider, one-to-one with the keys of BDS 1.26.70.
   Chunk tags and actor keys in `keys.go`, level keys in `levelkeys.go`, the POI keys of 1.26.70 in `poi.go` (`poi_types`,
