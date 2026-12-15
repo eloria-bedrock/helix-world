@@ -173,8 +173,10 @@ const (
 	MapPrefix = "map_"
 	// StructureTemplatePrefix + namespace:name: saved structures.
 	StructureTemplatePrefix = "structuretemplate_"
-	// PositionTrackPrefix + ID: one lodestone tracking record each.
-	PositionTrackPrefix = "PositionTrackDB-"
+	// PositionTrackPrefix + ID as "0x" and eight lowercase hex digits: one
+	// lodestone tracking record each (BDS 1.26.70: "PosTrackDB-0x00000001").
+	// Only the last-ID key is spelled "PositionTrackDB-".
+	PositionTrackPrefix = "PosTrackDB-"
 	// ChunkLoadedRequestPrefix + dimension name + "_": a dimension's chunk
 	// load requests (from /tickingarea preload and scripts).
 	ChunkLoadedRequestPrefix = "chunk_loaded_request_"
