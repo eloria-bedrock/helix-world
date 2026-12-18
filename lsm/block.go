@@ -184,7 +184,15 @@ func (it *blockIter) seek(target []byte) bool {
 		it.valid = false
 		return false
 	}
-	it.off, it.key = it.b.restart(lo), it.key[:0]
+	off := it.b.restart(lo)
+	if off > len(it.b.data) || off == len(it.b.data) && off != 0 {
+		// The search only checks the restarts it compares; the first one is
+		// never compared, and past the entries it would read as the block's end,
+		// hiding a damaged block behind "not found".
+		it.err, it.valid = errCorrupt("block restart offset"), false
+		return false
+	}
+	it.off, it.key = off, it.key[:0]
 	for it.next() {
 		if it.cmp(it.key, target) >= 0 {
 			return true
