@@ -62,6 +62,28 @@ func TestEncodeTicksMatchesReflect(t *testing.T) {
 	}
 }
 
+// TestAppendTicks checks that AppendTicks keeps dst and adds EncodeTicks' bytes, also
+// when reusing a buffer that held a longer queue.
+func TestAppendTicks(t *testing.T) {
+	bpe := BlockPaletteEncoding{Blocks: newTestRegistry()}
+	buf := []byte("head")
+	for _, n := range []int{3000, 5, 0} {
+		u := fluidTicks(n)
+		want, err := EncodeTicks(bpe, 9, u)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := AppendTicks(buf[:4], bpe, 9, u)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got[:4]) != "head" || !bytes.Equal(got[4:], want) {
+			t.Fatalf("n=%d: appended bytes differ", n)
+		}
+		buf = got
+	}
+}
+
 func TestDecodeTicksFastMatchesSlow(t *testing.T) {
 	bpe := BlockPaletteEncoding{Blocks: newTestRegistry()}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -111,6 +133,13 @@ func BenchmarkTickCodec(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
 			_, _ = EncodeTicks(bpe, 1, u)
+		}
+	})
+	b.Run("append", func(b *testing.B) {
+		var buf []byte
+		b.ReportAllocs()
+		for b.Loop() {
+			buf, _ = AppendTicks(buf[:0], bpe, 1, u)
 		}
 	})
 	b.Run("encode-reflect", func(b *testing.B) {

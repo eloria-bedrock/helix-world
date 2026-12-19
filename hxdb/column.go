@@ -54,6 +54,8 @@ type scratch struct {
 	data3D          []byte
 	head, ids       []byte
 	enc             bytes.Buffer
+	// ticks is a tick queue's encoding, copied into the record by putTicks.
+	ticks []byte
 	// items and whole are for putting split containers' items back.
 	items hx.ItemScratch
 	whole []byte
@@ -275,9 +277,10 @@ func (db *DB) decodeTicks(data []byte, dim hx.Dimension, pos hx.ChunkPos) ([]chu
 	return chunk.DecodeTicks(data, bpe, [2]int32{pos[0], pos[1]}, r, db.conf.Log)
 }
 
-func (db *DB) encodeTicks(tick int64, updates []chunk.ScheduledBlockUpdate) ([]byte, error) {
+// appendTicks appends a chunk's tick queue, encoded as BDS stores it, to dst.
+func (db *DB) appendTicks(dst []byte, tick int64, updates []chunk.ScheduledBlockUpdate) ([]byte, error) {
 	bpe := chunk.BlockPaletteEncoding{Blocks: db.conf.Blocks, Upgrader: db.conf.Upgrader}
-	return chunk.EncodeTicks(bpe, int32(tick), updates) //nolint:gosec // BDS stores the tick as int32
+	return chunk.AppendTicks(dst, bpe, int32(tick), updates) //nolint:gosec // BDS stores the tick as int32
 }
 
 // blockPosFromNBT reads a block entity's or tick's x, y and z.
@@ -394,10 +397,10 @@ func (db *DB) storeColumn(s *scratch, dim hx.Dimension, pos hx.ChunkPos, col *ch
 			}
 		}
 	}
-	if err := db.putTicks(ow, hx.TagPendingTicks, col.Tick, col.ScheduledBlocks); err != nil {
+	if err := db.putTicks(s, ow, hx.TagPendingTicks, col.Tick, col.ScheduledBlocks); err != nil {
 		return fmt.Errorf("scheduled updates: %w", err)
 	}
-	if err := db.putTicks(ow, hx.TagRandomTicks, col.RandomTick, col.RandomTicks); err != nil {
+	if err := db.putTicks(s, ow, hx.TagRandomTicks, col.RandomTick, col.RandomTicks); err != nil {
 		return fmt.Errorf("random ticks: %w", err)
 	}
 	// BDS writes a digp key with every save, also an empty one.
@@ -484,14 +487,15 @@ func (db *DB) putEntity(s *scratch, ow *hx.ObjectsWriter, e chunk.Entity) error 
 }
 
 // putTicks writes a tick queue, or nothing when it is empty, as BDS does.
-func (db *DB) putTicks(ow *hx.ObjectsWriter, tag byte, tick int64, updates []chunk.ScheduledBlockUpdate) error {
+func (db *DB) putTicks(s *scratch, ow *hx.ObjectsWriter, tag byte, tick int64, updates []chunk.ScheduledBlockUpdate) error {
 	if len(updates) == 0 {
 		return nil
 	}
-	b, err := db.encodeTicks(tick, updates)
+	b, err := db.appendTicks(s.ticks[:0], tick, updates)
 	if err != nil {
 		return err
 	}
-	ow.Key(tag, b)
+	s.ticks = b
+	ow.Key(tag, b) // copies b
 	return nil
 }

@@ -3,6 +3,7 @@ package chunk
 import (
 	"encoding/binary"
 	"errors"
+	"slices"
 
 	"github.com/helix-bedrock/protocol/nbt"
 	"github.com/helix-bedrock/world/cube"
@@ -41,6 +42,12 @@ var errTickLayout = errors.New("tick queue: not the usual layout")
 // goes through reflection: generated terrain holds thousands of fluid ticks
 // per chunk, all of a few states.
 func EncodeTicks(bpe BlockPaletteEncoding, tick int32, updates []ScheduledBlockUpdate) ([]byte, error) {
+	return AppendTicks(nil, bpe, tick, updates)
+}
+
+// AppendTicks is EncodeTicks appending to dst, so a caller that copies the bytes
+// away can reuse one buffer.
+func AppendTicks(dst []byte, bpe BlockPaletteEncoding, tick int32, updates []ScheduledBlockUpdate) ([]byte, error) {
 	states := map[uint32][]byte{}
 	size := 3 + 3 + len(nbtkey.CurrentTick) + 4 + 3 + len(nbtkey.TickList) + 5 + 1
 	for _, u := range updates {
@@ -57,7 +64,7 @@ func EncodeTicks(bpe BlockPaletteEncoding, tick int32, updates []ScheduledBlockU
 		}
 		size += tickEntryFixed + len(s)
 	}
-	b := make([]byte, 0, size)
+	b := slices.Grow(dst, size)
 	b = append(b, tagCompound, 0, 0)
 	b = appendHead(b, tagInt, nbtkey.CurrentTick)
 	b = binary.LittleEndian.AppendUint32(b, uint32(tick)) //nolint:gosec // two's complement, as NBT stores it
