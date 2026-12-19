@@ -265,12 +265,6 @@ func (db *DB) legacyEntities(data []byte) ([]chunk.Entity, error) {
 	return entities, nil
 }
 
-// ticks is a tick queue as BDS stores it.
-type ticks struct {
-	CurrentTick int32            `nbt:"currentTick"`
-	TickList    []map[string]any `nbt:"tickList"`
-}
-
 // decodeTicks reads a chunk's tick queue, bounded as chunk.DecodeTicks says.
 func (db *DB) decodeTicks(data []byte, dim hx.Dimension, pos hx.ChunkPos) ([]chunk.ScheduledBlockUpdate, int64, error) {
 	r, ok := dim.Range()
@@ -282,15 +276,8 @@ func (db *DB) decodeTicks(data []byte, dim hx.Dimension, pos hx.ChunkPos) ([]chu
 }
 
 func (db *DB) encodeTicks(tick int64, updates []chunk.ScheduledBlockUpdate) ([]byte, error) {
-	list := make([]map[string]any, len(updates))
 	bpe := chunk.BlockPaletteEncoding{Blocks: db.conf.Blocks, Upgrader: db.conf.Upgrader}
-	for i, u := range updates {
-		list[i] = map[string]any{
-			nbtkey.X: int32(u.Pos[0]), nbtkey.Y: int32(u.Pos[1]), nbtkey.Z: int32(u.Pos[2]), //nolint:gosec // block coordinates fit in int32
-			nbtkey.Time: u.Tick, nbtkey.BlockState: bpe.EncodeBlockState(u.Block),
-		}
-	}
-	return nbt.MarshalEncoding(ticks{CurrentTick: int32(tick), TickList: list}, nbt.LittleEndian) //nolint:gosec // BDS stores the tick as int32
+	return chunk.EncodeTicks(bpe, int32(tick), updates) //nolint:gosec // BDS stores the tick as int32
 }
 
 // blockPosFromNBT reads a block entity's or tick's x, y and z.

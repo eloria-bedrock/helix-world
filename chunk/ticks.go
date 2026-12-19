@@ -23,6 +23,20 @@ func MaxTicks(r cube.Range) int {
 // chunk are left out, and at most MaxTicks are kept, so a file cannot make it use more memory
 // than a full chunk of ticks. Problems with single entries are logged on log, not returned.
 func DecodeTicks(data []byte, bpe BlockPaletteEncoding, pos [2]int32, r cube.Range, log *slog.Logger) ([]ScheduledBlockUpdate, int64, error) {
+	if updates, current, outside, over, err := decodeTicksFast(data, bpe, pos, r, func(err error) {
+		log.Error("tick queue: decode block state: " + err.Error())
+	}); err == nil {
+		if outside > 0 || over {
+			log.Warn("tick queue: entries left out", "chunk", pos, "outside", outside, "past limit", over, "limit", MaxTicks(r))
+		}
+		return updates, int64(current), nil
+	}
+	return decodeTicksSlow(data, bpe, pos, r, log)
+}
+
+// decodeTicksSlow is DecodeTicks through the general NBT decoder, for queues
+// not in the layout decodeTicksFast reads.
+func decodeTicksSlow(data []byte, bpe BlockPaletteEncoding, pos [2]int32, r cube.Range, log *slog.Logger) ([]ScheduledBlockUpdate, int64, error) {
 	head, err := nbt.DecodeWithout(data, nbt.LittleEndian, func(name string) bool { return name == nbtkey.TickList })
 	if err != nil {
 		return nil, 0, fmt.Errorf("read nbt: %w", err)
