@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"slices"
 
@@ -376,14 +377,18 @@ func (db *DB) terrainKeys(s *scratch, dim mcdb.Dimension, col *chunk.Column) err
 // storeColumn puts the column's terrain and objects records in the round. mu
 // must be held.
 func (db *DB) storeColumn(s *scratch, dim hx.Dimension, pos hx.ChunkPos, col *chunk.Column) error {
+	return db.storeColumnInto(db.round, s, dim, pos, col, false)
+}
+
+func (db *DB) storeColumnInto(round *hx.Round, s *scratch, dim hx.Dimension, pos hx.ChunkPos, col *chunk.Column, strictActors bool) error {
 	var saved []byte
 	if len(s.data3D) > 0 {
 		saved = s.data3D
 	}
-	if err := db.round.PutChunk(dim, pos, col.Chunk, s.keys, saved); err != nil {
+	if err := round.PutChunk(dim, pos, col.Chunk, s.keys, saved); err != nil {
 		return err
 	}
-	ow, err := db.round.Objects(dim, pos)
+	ow, err := round.Objects(dim, pos)
 	if err != nil {
 		return err
 	}
@@ -406,7 +411,13 @@ func (db *DB) storeColumn(s *scratch, dim hx.Dimension, pos hx.ChunkPos, col *ch
 	// BDS writes a digp key with every save, also an empty one.
 	ow.Digp()
 	for _, e := range col.Entities {
+		if strictActors {
+			e.Data = maps.Clone(e.Data)
+		}
 		if err := db.putEntity(s, ow, e); err != nil {
+			if strictActors {
+				return err
+			}
 			db.conf.Log.Error("hxdb: store entity: "+err.Error(), "ID", e.ID)
 		}
 	}

@@ -49,6 +49,10 @@ func (db *DB) LoadBlockEntity(chunkPos mcdb.ChunkPos, dim mcdb.Dimension, pos cu
 	if err := db.settleChunk(chunkID{dim, chunkPos}); err != nil {
 		return nil, err
 	}
+	return db.loadStoredBlockEntity(chunkPos, dim, pos)
+}
+
+func (db *DB) loadStoredBlockEntity(chunkPos mcdb.ChunkPos, dim mcdb.Dimension, pos cube.Pos) (map[string]any, error) {
 	s := db.getScratch()
 	defer db.putScratch(s)
 	d, p := hx.Dimension(dim), hx.ChunkPos(chunkPos)

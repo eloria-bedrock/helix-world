@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/helix-bedrock/world/chunk"
@@ -79,7 +80,9 @@ type DB struct {
 	// spare is the round not being filled, reused.
 	spare *hx.Round
 	// flushMu serialises flushes.
-	flushMu sync.Mutex
+	flushMu                sync.Mutex
+	pairUncertain          bool
+	tradePersistenceFailed atomic.Bool
 
 	scratch sync.Pool
 
@@ -185,6 +188,7 @@ func (db *DB) openMeta() error {
 	}
 	if db.meta, err = mcdb.DecodeChunkMetaData(b); err != nil {
 		// Keep what decoded; chunks pointing at the rest keep their hash.
+		db.tradePersistenceFailed.Store(true)
 		db.conf.Log.Error("hxdb: open: " + err.Error())
 	}
 	return nil
@@ -275,8 +279,18 @@ func (db *DB) waitForRoom() {
 func (db *DB) Flush() error {
 	db.flushMu.Lock()
 	defer db.flushMu.Unlock()
+	return db.flush()
+}
+
+func (db *DB) flush() (result error) {
+	defer func() {
+		if result != nil {
+			db.tradePersistenceFailed.Store(true)
+		}
+	}()
 	meta, metaChanged, err := db.meta.Encode()
 	if err != nil {
+		db.tradePersistenceFailed.Store(true)
 		db.conf.Log.Error("hxdb: flush: " + err.Error())
 	}
 	db.mu.Lock()
@@ -350,6 +364,9 @@ func notFound(err error) error {
 
 // LoadLevel returns a level key's value, or mcdb.ErrNotFound.
 func (db *DB) LoadLevel(key string) ([]byte, error) {
+	if strings.HasPrefix(key, boundCheckpointPrefix) {
+		return nil, mcdb.ErrNotFound
+	}
 	db.mu.Lock()
 	v, ok := db.held.level[key]
 	if !ok {
@@ -401,7 +418,7 @@ func checkLevelKey(key string) error {
 	if key == "" {
 		return errors.New("hxdb: empty level key")
 	}
-	if key == dbkey.ChunkMetaData {
+	if key == dbkey.ChunkMetaData || strings.HasPrefix(key, boundCheckpointPrefix) {
 		return fmt.Errorf("hxdb: level key %q is kept by the world store", key)
 	}
 	return nil
@@ -420,7 +437,7 @@ func (db *DB) ForEachLevel(prefix string, fn func(key string, value []byte) bool
 	}
 	var keys []string
 	if err := db.w.EachLevel(func(key []byte) bool {
-		if strings.HasPrefix(string(key), prefix) {
+		if strings.HasPrefix(string(key), prefix) && !strings.HasPrefix(string(key), boundCheckpointPrefix) {
 			keys = append(keys, string(key))
 		}
 		return true
@@ -454,7 +471,9 @@ func (db *DB) LoadPlayer(ids mcdb.PlayerIDs) (map[string]any, bool, error) {
 			return nil, false, err
 		}
 	}
-	return db.w.LoadPlayer(hx.PlayerIDs(ids))
+	data, found, err := db.w.LoadPlayer(hx.PlayerIDs(ids))
+	delete(data, currentCheckpointTag)
+	return data, found, err
 }
 
 // StorePlayer saves the player's data. A player saved again before the round
@@ -472,7 +491,7 @@ func (db *DB) StorePlayer(ids mcdb.PlayerIDs, data map[string]any) error {
 	}
 	db.mu.Lock()
 	defer db.mu.Unlock()
-	if err := db.round.PutPlayer(hx.PlayerIDs(ids), data); err != nil {
+	if err := db.round.PutPlayer(hx.PlayerIDs(ids), plainCheckpointProfile(data)); err != nil {
 		return err
 	}
 	db.held.players[ids] = struct{}{}

@@ -385,7 +385,7 @@ func (db *DB) storeLinked(s *scratch, pos mcdb.ChunkPos, dim mcdb.Dimension, col
 	}
 	db.held.chunks[chunkID{dim, pos}] = struct{}{}
 	for _, p := range players {
-		if err := db.round.PutPlayer(hx.PlayerIDs(p.IDs), p.Data); err != nil {
+		if err := db.round.PutPlayer(hx.PlayerIDs(p.IDs), plainCheckpointProfile(p.Data)); err != nil {
 			return err
 		}
 		db.held.players[p.IDs] = struct{}{}
